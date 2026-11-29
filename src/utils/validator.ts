@@ -187,6 +187,82 @@ export function checkTeacherDayMealAndSpan(
   };
 }
 
+export interface TeacherDayMealDisplay {
+  almocoSlot: number | null;
+  jantarSlot: number | null;
+}
+
+/**
+ * Computes which slot(s) represent the teacher's lunch (ALMOÇO) and dinner (JANTAR)
+ * on a given day so meal breaks remain visible every day — including days when the
+ * anchor meal slot (5 or 13) is occupied by Tutoria / Intervalo Dirigido and the
+ * teacher eats in the adjacent free slot (4/6 or 12/14).
+ */
+export function getTeacherDayMealDisplaySlots(
+  teacher: TeacherProfile,
+  day: number,
+  isSlotOccupied: (slot: number) => boolean,
+  timeSlots: TimeSlotMeta[] = TIME_SLOTS
+): TeacherDayMealDisplay {
+  const win = teacher.dailyWindows?.[day];
+  const isOffDay = Boolean(win?.enabled && (win.startMin < 0 || win.endMin < 0));
+  if (isOffDay) {
+    return { almocoSlot: null, jantarSlot: null };
+  }
+
+  const slotAllowedForMeal = (slotIdx: number): boolean => {
+    const meta = timeSlots[slotIdx];
+    if (!meta) return false;
+    if (teacher.slotAvailability?.[`${day}_${slotIdx}`] === 'blocked') return false;
+    if (win?.enabled) {
+      if (meta.startMin < win.startMin || meta.endMin > win.endMin) return false;
+    }
+    return true;
+  };
+
+  let almocoSlot: number | null = null;
+  const worksMidday =
+    teacher.shiftMode !== 'noturno' &&
+    (!win?.enabled ||
+      Boolean(
+        timeSlots[5] &&
+          win.startMin <= timeSlots[5].startMin &&
+          win.endMin >= timeSlots[5].endMin
+      ));
+
+  if (worksMidday) {
+    if (!isSlotOccupied(5) && slotAllowedForMeal(5)) {
+      almocoSlot = 5;
+    } else if (!isSlotOccupied(6) && slotAllowedForMeal(6)) {
+      almocoSlot = 6;
+    } else if (!isSlotOccupied(4) && slotAllowedForMeal(4)) {
+      almocoSlot = 4;
+    }
+  }
+
+  let jantarSlot: number | null = null;
+  const worksEvening =
+    teacher.shiftMode !== 'diurno' &&
+    (!win?.enabled ||
+      Boolean(
+        timeSlots[13] &&
+          win.startMin <= timeSlots[13].startMin &&
+          win.endMin >= timeSlots[13].endMin
+      ));
+
+  if (worksEvening) {
+    if (!isSlotOccupied(13) && slotAllowedForMeal(13)) {
+      jantarSlot = 13;
+    } else if (!isSlotOccupied(14) && slotAllowedForMeal(14)) {
+      jantarSlot = 14;
+    } else if (!isSlotOccupied(12) && slotAllowedForMeal(12)) {
+      jantarSlot = 12;
+    }
+  }
+
+  return { almocoSlot, jantarSlot };
+}
+
 export function validateSchedule(
   lessons: LessonAssignment[],
   duties: TeacherDuty[],

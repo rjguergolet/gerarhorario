@@ -13,6 +13,7 @@ import {
   ScheduleResult,
   TeacherProfile,
 } from '../types/schedule';
+import { getTeacherDayMealDisplaySlots } from './validator';
 
 function getColLetter(colIndex1Based: number): string {
   let temp = '';
@@ -129,6 +130,23 @@ export async function exportScheduleToExcel(
     dutyByTeacher.set(`${d.teacherCode}__${d.day}__${d.slot}`, d);
   }
 
+  const mealByTeacherDay = new Map<string, ReturnType<typeof getTeacherDayMealDisplaySlots>>();
+  for (const t of teachers) {
+    for (let d = 0; d < 5; d++) {
+      mealByTeacherDay.set(
+        `${t.code}__${d}`,
+        getTeacherDayMealDisplaySlots(
+          t,
+          d,
+          (slotIdx) =>
+            lessonByTeacher.has(`${t.code}__${d}__${slotIdx}`) ||
+            dutyByTeacher.has(`${t.code}__${d}__${slotIdx}`),
+          timeSlots
+        )
+      );
+    }
+  }
+
   let currentRow = 4;
   const firstDataRow = currentRow;
 
@@ -208,14 +226,14 @@ export async function exportScheduleToExcel(
             bold: true,
             color: { argb: isMealDuty ? 'FF115E59' : 'FF1E3A8A' },
           };
-        } else if (slotMeta.isDiurnoMealSlot && t.shiftMode !== 'noturno') {
+        } else if (mealByTeacherDay.get(`${t.code}__${day}`)?.almocoSlot === slotMeta.slotIndex) {
           cell.value = 'ALMOÇO';
-          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-          cell.font = { name: 'Calibri', size: 8, italic: true, color: { argb: 'FF64748B' } };
-        } else if (slotMeta.isNoturnoMealSlot && t.shiftMode !== 'diurno') {
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF9C3' } };
+          cell.font = { name: 'Calibri', size: 8, bold: true, color: { argb: 'FF78350F' } };
+        } else if (mealByTeacherDay.get(`${t.code}__${day}`)?.jantarSlot === slotMeta.slotIndex) {
           cell.value = 'JANTAR';
-          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-          cell.font = { name: 'Calibri', size: 8, italic: true, color: { argb: 'FF64748B' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF9C3' } };
+          cell.font = { name: 'Calibri', size: 8, bold: true, color: { argb: 'FF78350F' } };
         } else {
           cell.value = '';
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };

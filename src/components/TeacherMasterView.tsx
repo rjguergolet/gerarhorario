@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Info, LayoutGrid, Lock, Search, Unlock, User, X } from 'lucide-react';
+import { Info, LayoutGrid, Lock, Printer, Search, Unlock, User, X } from 'lucide-react';
 import {
   DAYS_OF_WEEK,
   disciplineUsesThematicRoom,
@@ -17,7 +17,11 @@ import {
   TeacherProfile,
   TeacherShiftMode,
 } from '../types/schedule';
-import { evaluateTeacherSlotMove } from '../utils/validator';
+import {
+  TeacherDayMealDisplay,
+  evaluateTeacherSlotMove,
+  getTeacherDayMealDisplaySlots,
+} from '../utils/validator';
 
 interface TeacherMasterViewProps {
   schedule: ScheduleResult;
@@ -38,6 +42,7 @@ interface TeacherMasterViewProps {
   onToggleLessonLock: (lessonId: string) => void;
   onToggleDutyLock: (dutyId: string) => void;
   onToggleBulkTeacherLock: (teacherCode: string, lock: boolean) => void;
+  onOpenPrintTeachers?: (teacherCode?: string) => void;
 }
 
 interface SelectedTeacherCell {
@@ -59,6 +64,7 @@ export const TeacherMasterView: React.FC<TeacherMasterViewProps> = ({
   onToggleLessonLock,
   onToggleDutyLock,
   onToggleBulkTeacherLock,
+  onOpenPrintTeachers,
 }) => {
   const [viewMode, setViewMode] = useState<TeacherViewMode>('all');
   const [selectedTeacherCode, setSelectedTeacherCode] = useState<string>(teachers[0]?.code ?? '');
@@ -118,6 +124,26 @@ export const TeacherMasterView: React.FC<TeacherMasterViewProps> = ({
     const m = new Map(schedule.validation.teacherMetrics.map((item) => [item.teacherCode, item]));
     return m;
   }, [schedule.validation.teacherMetrics]);
+
+  const mealDisplayMap = useMemo(() => {
+    const m = new Map<string, TeacherDayMealDisplay>();
+    for (const t of teachers) {
+      for (let d = 0; d < 5; d++) {
+        m.set(
+          `${t.code}__${d}`,
+          getTeacherDayMealDisplaySlots(
+            t,
+            d,
+            (slotIdx) =>
+              lessonMap.has(`${t.code}__${d}__${slotIdx}`) ||
+              dutyMap.has(`${t.code}__${d}__${slotIdx}`),
+            timeSlots
+          )
+        );
+      }
+    }
+    return m;
+  }, [teachers, lessonMap, dutyMap, timeSlots]);
 
   const evaluations = useMemo(() => {
     const map = new Map<string, SwapEvaluation>();
@@ -189,14 +215,25 @@ export const TeacherMasterView: React.FC<TeacherMasterViewProps> = ({
 
   const individualTimeSlots = useMemo(() => {
     if (!activeIndividualTeacher) return timeSlots;
-    if (activeIndividualTeacher.shiftMode === 'diurno') {
-      return timeSlots.filter((s) => s.slotIndex <= 9);
-    }
-    if (activeIndividualTeacher.shiftMode === 'noturno') {
-      return timeSlots.filter((s) => s.slotIndex >= 6);
-    }
-    return timeSlots;
-  }, [activeIndividualTeacher, timeSlots]);
+    return timeSlots.filter((s) => {
+      const inRange =
+        activeIndividualTeacher.shiftMode === 'diurno'
+          ? s.slotIndex <= 9
+          : activeIndividualTeacher.shiftMode === 'noturno'
+          ? s.slotIndex >= 6
+          : true;
+      if (inRange) return true;
+      return DAYS_OF_WEEK.some((_, dIdx) => {
+        const meal = mealDisplayMap.get(`${activeIndividualTeacher.code}__${dIdx}`);
+        return (
+          lessonMap.has(`${activeIndividualTeacher.code}__${dIdx}__${s.slotIndex}`) ||
+          dutyMap.has(`${activeIndividualTeacher.code}__${dIdx}__${s.slotIndex}`) ||
+          meal?.almocoSlot === s.slotIndex ||
+          meal?.jantarSlot === s.slotIndex
+        );
+      });
+    });
+  }, [activeIndividualTeacher, timeSlots, mealDisplayMap, lessonMap, dutyMap]);
 
   const activeTeacherLockedStats = useMemo(() => {
     if (!activeIndividualTeacher) return { total: 0, locked: 0 };
@@ -433,7 +470,27 @@ export const TeacherMasterView: React.FC<TeacherMasterViewProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {onOpenPrintTeachers && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPrintTeachers('__ALL__')}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded transition-colors"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Imprimir / PDF Todos ({teachers.length} págs.)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPrintTeachers(activeIndividualTeacher.code)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded transition-colors"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-slate-500" />
+                      Só este docente
+                    </button>
+                  </>
+                )}
                 {activeTeacherLockedStats.locked < activeTeacherLockedStats.total ? (
                   <button
                     type="button"
@@ -531,6 +588,14 @@ export const TeacherMasterView: React.FC<TeacherMasterViewProps> = ({
                                     slotMeta.endMin > win.endMin))
                             );
 
+                            const dayMeal = mealDisplayMap.get(
+                              `${activeIndividualTeacher.code}__${dayIdx}`
+                            );
+                            const isAlmocoCell =
+                              !lesson && !duty && !isOutsideWindow && dayMeal?.almocoSlot === slotMeta.slotIndex;
+                            const isJantarCell =
+                              !lesson && !duty && !isOutsideWindow && dayMeal?.jantarSlot === slotMeta.slotIndex;
+
                             let cellClasses = 'bg-white hover:bg-slate-50/80';
                             let titleText = '';
 
@@ -578,13 +643,11 @@ export const TeacherMasterView: React.FC<TeacherMasterViewProps> = ({
                                 : win && win.startMin < 0
                                 ? 'Folga configurada neste dia'
                                 : 'Fora do horário de trabalho configurado';
-                            } else if (
-                              (slotMeta.isDiurnoMealSlot &&
-                                activeIndividualTeacher.shiftMode !== 'noturno') ||
-                              (slotMeta.isNoturnoMealSlot &&
-                                activeIndividualTeacher.shiftMode !== 'diurno')
-                            ) {
-                              cellClasses = 'bg-slate-50 text-slate-400';
+                            } else if (isAlmocoCell || isJantarCell) {
+                              cellClasses = 'bg-amber-50/80 text-amber-900';
+                              titleText = isAlmocoCell
+                                ? 'Horário de Almoço do(a) Docente'
+                                : 'Horário de Jantar do(a) Docente';
                             }
 
                             const canLockDuty =
@@ -675,14 +738,12 @@ export const TeacherMasterView: React.FC<TeacherMasterViewProps> = ({
                                       ? 'FOLGA'
                                       : '—'}
                                   </div>
-                                ) : slotMeta.isDiurnoMealSlot &&
-                                  activeIndividualTeacher.shiftMode !== 'noturno' ? (
-                                  <div className="text-center text-[10px] italic text-slate-400">
+                                ) : isAlmocoCell ? (
+                                  <div className="text-center text-[10px] font-semibold text-amber-900">
                                     ALMOÇO
                                   </div>
-                                ) : slotMeta.isNoturnoMealSlot &&
-                                  activeIndividualTeacher.shiftMode !== 'diurno' ? (
-                                  <div className="text-center text-[10px] italic text-slate-400">
+                                ) : isJantarCell ? (
+                                  <div className="text-center text-[10px] font-semibold text-amber-900">
                                     JANTAR
                                   </div>
                                 ) : (
@@ -829,6 +890,12 @@ export const TeacherMasterView: React.FC<TeacherMasterViewProps> = ({
                                       slotMeta.endMin > win.endMin))
                               );
 
+                              const dayMeal = mealDisplayMap.get(`${t.code}__${day}`);
+                              const isAlmocoCell =
+                                !lesson && !duty && !isOutsideWindow && dayMeal?.almocoSlot === slotMeta.slotIndex;
+                              const isJantarCell =
+                                !lesson && !duty && !isOutsideWindow && dayMeal?.jantarSlot === slotMeta.slotIndex;
+
                               let cellClasses = 'bg-white hover:bg-slate-50/80';
                               let titleText = '';
 
@@ -876,11 +943,11 @@ export const TeacherMasterView: React.FC<TeacherMasterViewProps> = ({
                                   : win && win.startMin < 0
                                   ? 'Folga configurada neste dia'
                                   : 'Fora do horário de trabalho configurado';
-                              } else if (
-                                (slotMeta.isDiurnoMealSlot && t.shiftMode !== 'noturno') ||
-                                (slotMeta.isNoturnoMealSlot && t.shiftMode !== 'diurno')
-                              ) {
-                                cellClasses = 'bg-slate-50 text-slate-400';
+                              } else if (isAlmocoCell || isJantarCell) {
+                                cellClasses = 'bg-amber-50/80 text-amber-900';
+                                titleText = isAlmocoCell
+                                  ? 'Horário de Almoço do(a) Docente'
+                                  : 'Horário de Jantar do(a) Docente';
                               }
 
                               return (
@@ -926,12 +993,12 @@ export const TeacherMasterView: React.FC<TeacherMasterViewProps> = ({
                                     <div className="text-center font-semibold text-[10px] tracking-tight">
                                       {duty.label}
                                     </div>
-                                  ) : slotMeta.isDiurnoMealSlot && t.shiftMode !== 'noturno' ? (
-                                    <div className="text-center text-[10px] italic text-slate-400">
+                                  ) : isAlmocoCell ? (
+                                    <div className="text-center text-[10px] font-semibold text-amber-900">
                                       ALMOÇO
                                     </div>
-                                  ) : slotMeta.isNoturnoMealSlot && t.shiftMode !== 'diurno' ? (
-                                    <div className="text-center text-[10px] italic text-slate-400">
+                                  ) : isJantarCell ? (
+                                    <div className="text-center text-[10px] font-semibold text-amber-900">
                                       JANTAR
                                     </div>
                                   ) : null}

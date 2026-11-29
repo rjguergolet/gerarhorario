@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Printer, X } from 'lucide-react';
 import {
   DAYS_OF_WEEK,
@@ -12,6 +12,9 @@ import {
   ScheduleResult,
   TeacherProfile,
 } from '../types/schedule';
+import { getTeacherDayMealDisplaySlots } from '../utils/validator';
+
+export type PrintLayoutMode = 'door_card' | 'teacher_card' | 'patio_scale';
 
 interface PrintReportModalProps {
   isOpen: boolean;
@@ -20,9 +23,10 @@ interface PrintReportModalProps {
   teachers: TeacherProfile[];
   classes: ClassGroup[];
   rules: InstitutionalRulesConfig;
+  initialLayoutMode?: PrintLayoutMode;
+  initialTeacherCode?: string;
+  initialClassId?: string;
 }
-
-type PrintLayoutMode = 'door_card' | 'teacher_card' | 'patio_scale';
 
 export const PrintReportModal: React.FC<PrintReportModalProps> = ({
   isOpen,
@@ -31,10 +35,21 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
   teachers,
   classes,
   rules,
+  initialLayoutMode = 'door_card',
+  initialTeacherCode = '__ALL__',
+  initialClassId = '__ALL__',
 }) => {
-  const [layoutMode, setLayoutMode] = useState<PrintLayoutMode>('door_card');
-  const [selectedClassId, setSelectedClassId] = useState<string>('__ALL__');
-  const [selectedTeacherCode, setSelectedTeacherCode] = useState<string>(teachers[0]?.code ?? '');
+  const [layoutMode, setLayoutMode] = useState<PrintLayoutMode>(initialLayoutMode);
+  const [selectedClassId, setSelectedClassId] = useState<string>(initialClassId);
+  const [selectedTeacherCode, setSelectedTeacherCode] = useState<string>(initialTeacherCode);
+
+  useEffect(() => {
+    if (isOpen) {
+      setLayoutMode(initialLayoutMode);
+      setSelectedTeacherCode(initialTeacherCode || '__ALL__');
+      setSelectedClassId(initialClassId || '__ALL__');
+    }
+  }, [isOpen, initialLayoutMode, initialTeacherCode, initialClassId]);
 
   const timeSlots = useMemo(() => getTimeSlots(rules), [rules]);
   const teacherMap = useMemo(() => new Map(teachers.map((t) => [t.code, t])), [teachers]);
@@ -145,18 +160,38 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
             )}
 
             {layoutMode === 'teacher_card' && (
-              <select
-                value={selectedTeacherCode}
-                onChange={(e) => setSelectedTeacherCode(e.target.value)}
-                className="px-2.5 py-1.5 border border-slate-300 rounded bg-white text-slate-900"
-              >
-                <option value="__ALL__">Todos os Docentes ({teachers.length} páginas)</option>
-                {teachers.map((t) => (
-                  <option key={t.code} value={t.code}>
-                    {t.code} {t.fullName ? `— ${t.fullName}` : ''}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTeacherCode('__ALL__')}
+                  className={`px-2.5 py-1.5 rounded border font-medium transition-colors ${
+                    selectedTeacherCode === '__ALL__'
+                      ? 'bg-blue-700 text-white border-blue-700'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                  }`}
+                >
+                  Todos de uma vez ({teachers.length} páginas)
+                </button>
+                <select
+                  value={selectedTeacherCode}
+                  onChange={(e) => setSelectedTeacherCode(e.target.value)}
+                  className="px-2.5 py-1.5 border border-slate-300 rounded bg-white text-slate-900"
+                >
+                  <option value="__ALL__">
+                    Todos os Docentes ({teachers.length} páginas separadas)
                   </option>
-                ))}
-              </select>
+                  {teachers.map((t) => (
+                    <option key={t.code} value={t.code}>
+                      {t.code} {t.fullName ? `— ${t.fullName}` : ''}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-[11px] text-slate-500">
+                  {selectedTeacherCode === '__ALL__'
+                    ? `1 docente por folha A4 (${teachersToPrint.length} páginas no PDF)`
+                    : '1 página A4 selecionada'}
+                </span>
+              </div>
             )}
           </div>
 
@@ -179,12 +214,12 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
             {layoutMode === 'door_card' && classesToPrint.length > 3 && (
               <div className="text-center text-xs text-slate-500">
                 Pré-visualização exibindo 3 de {classesToPrint.length} turmas. Todas serão incluídas
-                na impressão A4 / PDF.
+                na impressão A4 / PDF (1 por página).
               </div>
             )}
 
             {layoutMode === 'teacher_card' &&
-              teachersToPrint.slice(0, 2).map((t) => (
+              teachersToPrint.map((t) => (
                 <TeacherCardSheet
                   key={t.code}
                   teacher={t}
@@ -196,12 +231,6 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
                   scenario={scenario}
                 />
               ))}
-            {layoutMode === 'teacher_card' && teachersToPrint.length > 2 && (
-              <div className="text-center text-xs text-slate-500">
-                Pré-visualização exibindo 2 de {teachersToPrint.length} docentes. Todos serão
-                incluídos na impressão A4 / PDF.
-              </div>
-            )}
 
             {layoutMode === 'patio_scale' && (
               <PatioScaleSheet
@@ -222,7 +251,14 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
       <div className="print-only">
         {layoutMode === 'door_card' &&
           classesToPrint.map((cls, idx) => (
-            <div key={cls.id} className={idx < classesToPrint.length - 1 ? 'print-page-break' : ''}>
+            <div
+              key={cls.id}
+              className={
+                idx < classesToPrint.length - 1
+                  ? 'print-page-break print-avoid-break'
+                  : 'print-avoid-break'
+              }
+            >
               <DoorCardSheet
                 cls={cls}
                 schedule={schedule}
@@ -238,7 +274,14 @@ export const PrintReportModal: React.FC<PrintReportModalProps> = ({
 
         {layoutMode === 'teacher_card' &&
           teachersToPrint.map((t, idx) => (
-            <div key={t.code} className={idx < teachersToPrint.length - 1 ? 'print-page-break' : ''}>
+            <div
+              key={t.code}
+              className={
+                idx < teachersToPrint.length - 1
+                  ? 'print-page-break print-avoid-break'
+                  : 'print-avoid-break'
+              }
+            >
               <TeacherCardSheet
                 teacher={t}
                 schedule={schedule}
@@ -284,8 +327,8 @@ const DoorCardSheet: React.FC<{
   );
 
   return (
-    <div className="bg-white border border-slate-300 rounded p-6 text-slate-900 shadow-xs">
-      <div className="border-b-2 border-slate-900 pb-3 mb-4 flex items-end justify-between gap-4">
+    <div className="bg-white border border-slate-300 rounded p-6 print:p-3 print:border-0 print:shadow-none text-slate-900 shadow-xs">
+      <div className="border-b-2 border-slate-900 pb-3 print:pb-2 mb-4 print:mb-2 flex items-end justify-between gap-4">
         <div>
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">
             {schoolName} · Ensino Integral PEI 7 Horas ({year})
@@ -388,29 +431,61 @@ const TeacherCardSheet: React.FC<{
   year: string;
   scenario: string;
 }> = ({ teacher, schedule, rules, timeSlots, schoolName, year, scenario }) => {
-  const slotsToShow =
-    teacher.shiftMode === 'diurno'
-      ? timeSlots.filter((s) => s.slotIndex <= 9)
-      : teacher.shiftMode === 'noturno'
-      ? timeSlots.filter((s) => s.slotIndex >= 6)
-      : timeSlots;
+  const teacherLessons = schedule.lessons.filter((l) => l.teacherCode === teacher.code);
+  const teacherDuties = schedule.duties.filter((d) => d.teacherCode === teacher.code);
+
+  const lessonByDaySlot = new Map<string, typeof teacherLessons[number]>();
+  for (const l of teacherLessons) {
+    lessonByDaySlot.set(`${l.day}__${l.slot}`, l);
+  }
+  const dutyByDaySlot = new Map<string, typeof teacherDuties[number]>();
+  for (const d of teacherDuties) {
+    dutyByDaySlot.set(`${d.day}__${d.slot}`, d);
+  }
+
+  const mealByDay = DAYS_OF_WEEK.map((_, dIdx) =>
+    getTeacherDayMealDisplaySlots(
+      teacher,
+      dIdx,
+      (slotIdx) =>
+        lessonByDaySlot.has(`${dIdx}__${slotIdx}`) || dutyByDaySlot.has(`${dIdx}__${slotIdx}`),
+      timeSlots
+    )
+  );
+
+  const slotsToShow = timeSlots.filter((s) => {
+    const inShiftRange =
+      teacher.shiftMode === 'diurno'
+        ? s.slotIndex <= 9
+        : teacher.shiftMode === 'noturno'
+        ? s.slotIndex >= 6
+        : true;
+    if (inShiftRange) return true;
+    return DAYS_OF_WEEK.some(
+      (_, dIdx) =>
+        lessonByDaySlot.has(`${dIdx}__${s.slotIndex}`) ||
+        dutyByDaySlot.has(`${dIdx}__${s.slotIndex}`) ||
+        mealByDay[dIdx]?.almocoSlot === s.slotIndex ||
+        mealByDay[dIdx]?.jantarSlot === s.slotIndex
+    );
+  });
 
   return (
-    <div className="bg-white border border-slate-300 rounded p-6 text-slate-900 shadow-xs">
-      <div className="border-b-2 border-slate-900 pb-3 mb-4 flex items-end justify-between gap-4">
+    <div className="bg-white border border-slate-300 rounded p-6 print:p-2 print:border-0 print:shadow-none text-slate-900 shadow-xs">
+      <div className="border-b-2 border-slate-900 pb-3 print:pb-1.5 mb-4 print:mb-2 flex items-end justify-between gap-4">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+          <div className="text-xs print:text-[10px] font-semibold uppercase tracking-wide text-slate-600">
             {schoolName} · Horário Individual Docente ({year})
           </div>
-          <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+          <h3 className="text-lg print:text-base font-bold text-slate-900 mt-0.5 leading-tight">
             {teacher.code}
             {teacher.fullName ? ` — ${teacher.fullName}` : ''}
           </h3>
-          <div className="text-xs text-slate-600 mt-0.5">
+          <div className="text-xs print:text-[10px] text-slate-600 mt-0.5">
             Área: {teacher.area} · Carga: {teacher.totalLessons} aulas semanais · {scenario}
           </div>
         </div>
-        <div className="text-right text-[11px] text-slate-500">
+        <div className="text-right text-[11px] print:text-[10px] text-slate-500">
           {rules.schoolProfile?.principalName && (
             <div>Dir.: {rules.schoolProfile.principalName}</div>
           )}
@@ -420,12 +495,17 @@ const TeacherCardSheet: React.FC<{
         </div>
       </div>
 
-      <table className="w-full border-collapse text-[11px]">
+      <table className="w-full border-collapse text-[11px] print:text-[10px]">
         <thead>
           <tr className="bg-slate-900 text-white">
-            <th className="py-1.5 px-2 text-left border border-slate-700 w-28">Horário</th>
+            <th className="py-1.5 px-2 print:py-1 print:px-1.5 text-left border border-slate-700 w-28 print:w-24">
+              Horário
+            </th>
             {DAYS_OF_WEEK.map((d) => (
-              <th key={d} className="py-1.5 px-2 text-center border border-slate-700">
+              <th
+                key={d}
+                className="py-1.5 px-2 print:py-1 print:px-1.5 text-center border border-slate-700"
+              >
                 {d}
               </th>
             ))}
@@ -434,36 +514,42 @@ const TeacherCardSheet: React.FC<{
         <tbody>
           {slotsToShow.map((sm) => (
             <tr key={sm.slotIndex}>
-              <td className="py-1.5 px-2 font-mono font-semibold bg-slate-50 border border-slate-300 whitespace-nowrap">
+              <td className="py-1.5 px-2 print:py-1 print:px-1.5 font-mono font-semibold bg-slate-50 border border-slate-300 whitespace-nowrap">
                 {sm.label}
               </td>
               {DAYS_OF_WEEK.map((_, dIdx) => {
-                const lesson = schedule.lessons.find(
-                  (l) =>
-                    l.teacherCode === teacher.code && l.day === dIdx && l.slot === sm.slotIndex
-                );
-                const duty = schedule.duties.find(
-                  (d) =>
-                    d.teacherCode === teacher.code && d.day === dIdx && d.slot === sm.slotIndex
-                );
+                const lesson = lessonByDaySlot.get(`${dIdx}__${sm.slotIndex}`);
+                const duty = dutyByDaySlot.get(`${dIdx}__${sm.slotIndex}`);
+                const dayMeal = mealByDay[dIdx];
+                const isAlmoco = !lesson && !duty && dayMeal?.almocoSlot === sm.slotIndex;
+                const isJantar = !lesson && !duty && dayMeal?.jantarSlot === sm.slotIndex;
+
                 return (
-                  <td key={dIdx} className="p-1.5 border border-slate-300 text-center align-middle">
+                  <td
+                    key={dIdx}
+                    className={`p-1.5 print:py-1 print:px-1 border border-slate-300 text-center align-middle ${
+                      isAlmoco || isJantar ? 'bg-amber-50/80' : ''
+                    }`}
+                  >
                     {lesson ? (
-                      <div>
+                      <div className="leading-tight">
                         <span className="font-mono font-bold">{lesson.classId}</span> ·{' '}
                         <span className="font-medium">{lesson.discipline}</span>
                         {disciplineUsesThematicRoom(lesson.discipline, rules) && (
-                          <div className="text-[10px] font-mono text-slate-500">
+                          <div className="text-[10px] print:text-[9px] font-mono text-slate-500">
                             {lesson.roomId}
                           </div>
                         )}
                       </div>
                     ) : duty ? (
                       <span className="font-semibold text-indigo-900">{duty.label}</span>
-                    ) : (sm.isDiurnoMealSlot && teacher.shiftMode !== 'noturno') ||
-                      (sm.isNoturnoMealSlot && teacher.shiftMode !== 'diurno') ? (
-                      <span className="text-[10px] italic text-slate-400">
-                        {sm.isDiurnoMealSlot ? 'ALMOÇO' : 'JANTAR'}
+                    ) : isAlmoco ? (
+                      <span className="text-[10px] print:text-[9px] font-semibold text-amber-900">
+                        ALMOÇO
+                      </span>
+                    ) : isJantar ? (
+                      <span className="text-[10px] print:text-[9px] font-semibold text-amber-900">
+                        JANTAR
                       </span>
                     ) : (
                       <span className="text-slate-300">—</span>
@@ -476,7 +562,7 @@ const TeacherCardSheet: React.FC<{
         </tbody>
       </table>
 
-      <div className="mt-8 pt-4 grid grid-cols-2 gap-10 text-xs text-slate-600">
+      <div className="mt-8 print:mt-4 pt-4 print:pt-2 grid grid-cols-2 gap-10 text-xs print:text-[10px] text-slate-600">
         <div className="border-t border-slate-400 pt-1 text-center">
           Assinatura do(a) Docente ({teacher.fullName || teacher.code})
         </div>

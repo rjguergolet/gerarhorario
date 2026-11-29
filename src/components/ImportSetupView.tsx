@@ -125,17 +125,21 @@ function getTeacherDayAtpcRequirement(
     reqStart = Math.min(reqStart, fullStart);
     reqEnd = Math.max(reqEnd, fullEnd);
   }
-  if (day === rules.atpcaDays[teacher.area]) {
-    const isPaacDual = (rules.paacBothAtpcaShifts ?? true) && teacher.isPartial;
-    if (isPaacDual) {
-      labels.push('ATPCA (2 turnos)');
+  const isPaacAllAtpca = (rules.paacBothAtpcaShifts ?? true) && teacher.isPartial;
+  if (isPaacAllAtpca) {
+    const matchingAreas = (['Humanas', 'Linguagens', 'Exatas'] as ATPCArea[]).filter(
+      (area) => rules.atpcaDays[area] === day
+    );
+    if (matchingAreas.length > 0) {
+      const areaTags = matchingAreas.map((a) => a.slice(0, 3).toUpperCase()).join('/');
+      labels.push(`ATPCA ${areaTags} (2 turnos)`);
       reqStart = Math.min(reqStart, timeSlots[6]?.startMin ?? 740);
       reqEnd = Math.max(reqEnd, timeSlots[9]?.endMin ?? 960);
-    } else {
-      labels.push('ATPCA');
-      reqStart = Math.min(reqStart, fullStart);
-      reqEnd = Math.max(reqEnd, fullEnd);
     }
+  } else if (day === rules.atpcaDays[teacher.area]) {
+    labels.push('ATPCA');
+    reqStart = Math.min(reqStart, fullStart);
+    reqEnd = Math.max(reqEnd, fullEnd);
   }
   if (day === rules.alinhamentoDay) {
     labels.push('Alinh.');
@@ -951,7 +955,7 @@ export const ImportSetupView: React.FC<ImportSetupViewProps> = ({
                     </h2>
                     <p className="text-xs text-slate-600 mt-0.5 max-w-3xl">
                       Defina um horário único para toda a semana (Seg–Sex) ou personalize por dia quando necessário.
-                      Docentes com cargo <span className="font-mono font-semibold">P</span> (PAAC) exibem todos os horários do dia e participam dos dois turnos de ATPCA da área.
+                      Docentes com cargo <span className="font-mono font-semibold">P</span> (PAAC) exibem todos os horários do dia e participam de todos os ATPCA (todas as áreas, turnos Noturno e Diurno).
                     </p>
                   </div>
 
@@ -1082,7 +1086,7 @@ export const ImportSetupView: React.FC<ImportSetupViewProps> = ({
                                         timeSlots[7]?.endMin ?? 840
                                       )}`}
                                   {(rules.paacBothAtpcaShifts ?? true) && teacher.isPartial
-                                    ? ` · ATPCA 2 turnos (${formatMinutesHHMM(
+                                    ? ` · Todos os ATPCA (${formatMinutesHHMM(
                                         timeSlots[6]?.startMin ?? 740
                                       )}–${formatMinutesHHMM(timeSlots[9]?.endMin ?? 960)})`
                                     : ''}
@@ -2181,10 +2185,10 @@ export const ImportSetupView: React.FC<ImportSetupViewProps> = ({
                       />
                       <div>
                         <div className="text-xs font-semibold text-slate-900">
-                          PAAC de cada área (cargo P) participa dos dois turnos de ATPCA
+                          PAAC (cargo P) participa de todos os ATPCA (todas as áreas e turnos)
                         </div>
                         <div className="text-xs text-slate-600 mt-0.5">
-                          Aloca automaticamente os PAACs (HUM 01 P, LETRAS 01 P, MAT 01 P) no ATPCA Noturno e no ATPCA Diurno no dia da respectiva área.
+                          Aloca automaticamente os PAACs (HUM 01 P, LETRAS 01 P, MAT 01 P) nos ATPCA de Humanas, Linguagens e Exatas, nos turnos Noturno e Diurno.
                         </div>
                       </div>
                     </label>
@@ -2208,7 +2212,7 @@ export const ImportSetupView: React.FC<ImportSetupViewProps> = ({
                           Incluir PAACs (cargo P) em Tutoria e Intervalo Dirigido
                         </div>
                         <div className="text-xs text-slate-600 mt-0.5">
-                          Por padrão, apenas docentes regulares recebem 1 Tutoria e 1 Intervalo Dirigido semanais; PAACs ficam dedicados à articulação e aos dois ATPCA.
+                          Por padrão, apenas docentes regulares recebem 1 Tutoria e 1 Intervalo Dirigido semanais; PAACs ficam dedicados à articulação e a todos os ATPCA.
                         </div>
                       </div>
                     </label>

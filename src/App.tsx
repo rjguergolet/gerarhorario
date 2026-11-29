@@ -48,7 +48,7 @@ import { TeacherMasterView } from './components/TeacherMasterView';
 import { ClassGridView } from './components/ClassGridView';
 import { RoomsOccupancyView } from './components/RoomsOccupancyView';
 import { DutyCoverageView } from './components/DutyCoverageView';
-import { PrintReportModal } from './components/PrintReportModal';
+import { PrintLayoutMode, PrintReportModal } from './components/PrintReportModal';
 
 type MainTab = 'matriz' | 'professores' | 'turmas' | 'salas' | 'plantao';
 
@@ -74,8 +74,23 @@ export function App() {
   const [isSavingScenario, setIsSavingScenario] = useState(false);
   const [scenarioNameInput, setScenarioNameInput] = useState('');
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [printLayoutMode, setPrintLayoutMode] = useState<PrintLayoutMode>('door_card');
+  const [printTeacherCode, setPrintTeacherCode] = useState<string>('__ALL__');
   const [isHydrated, setIsHydrated] = useState(false);
   const backupInputRef = useRef<HTMLInputElement>(null);
+
+  const openPrintModal = (mode?: PrintLayoutMode, teacherCode = '__ALL__') => {
+    const resolvedMode: PrintLayoutMode =
+      mode ??
+      (activeTab === 'professores'
+        ? 'teacher_card'
+        : activeTab === 'plantao'
+        ? 'patio_scale'
+        : 'door_card');
+    setPrintLayoutMode(resolvedMode);
+    setPrintTeacherCode(teacherCode);
+    setIsPrintModalOpen(true);
+  };
 
   const applyParsedMatrix = useCallback((parsed: ParsedMatrix) => {
     setRules((prev) => ({
@@ -599,7 +614,7 @@ export function App() {
     : `Regerar Grade ${rules.schoolProfile?.academicYear || '2027'}`;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
+    <div className="print-root min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
       <header className="no-print sticky top-0 z-40 bg-white border-b border-slate-200 px-6 h-14 flex items-center justify-between gap-8">
         <a
@@ -808,7 +823,7 @@ export function App() {
 
                   <button
                     type="button"
-                    onClick={() => setIsPrintModalOpen(true)}
+                    onClick={() => openPrintModal()}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md transition-colors whitespace-nowrap"
                   >
                     <Printer className="w-3.5 h-3.5" />
@@ -925,6 +940,9 @@ export function App() {
             onToggleLessonLock={handleToggleLessonLock}
             onToggleDutyLock={handleToggleDutyLock}
             onToggleBulkTeacherLock={handleToggleBulkTeacherLock}
+            onOpenPrintTeachers={(teacherCode = '__ALL__') =>
+              openPrintModal('teacher_card', teacherCode)
+            }
           />
         )}
 
@@ -968,6 +986,9 @@ export function App() {
           teachers={matrix.teachers}
           classes={matrix.classes}
           rules={rules}
+          initialLayoutMode={printLayoutMode}
+          initialTeacherCode={printTeacherCode}
+          initialClassId="__ALL__"
         />
       )}
     </div>

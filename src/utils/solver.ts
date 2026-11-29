@@ -10,6 +10,7 @@ import {
   isEletivaDiscipline,
 } from '../constants/timetable';
 import {
+  ATPCArea,
   AttributionItem,
   InstitutionalDutyType,
   InstitutionalRulesConfig,
@@ -490,20 +491,42 @@ function placeInstitutionalFixedBlocks(
       });
     }
 
-    // ATPCA (2 aulas by area; PAAC/cargo P participates in BOTH shifts [6,7] and [8,9])
-    const atpcaDay = rules.atpcaDays[t.area];
-    const isPaacDualAtpca = (rules.paacBothAtpcaShifts ?? true) && t.isPartial;
-    const atpcaSlots = isPaacDualAtpca ? [6, 7, 8, 9] : slots2;
-    for (const s of atpcaSlots) {
-      addDuty(ws, {
-        id: `duty__${t.code}__ATPCA__${atpcaDay}__${s}`,
-        teacherCode: t.code,
-        type: 'ATPCA',
-        day: atpcaDay,
-        slot: s,
-        shift: s <= 7 ? 'noturno' : 'diurno',
-        label: `${dutyLabels.ATPCA} (${t.area.slice(0, 3).toUpperCase()})`,
-      });
+    // ATPCA (2 aulas by area; PAAC/cargo P participates in ALL areas' ATPCA in BOTH shifts [6,7] and [8,9])
+    const isPaacAllAtpca = (rules.paacBothAtpcaShifts ?? true) && t.isPartial;
+    if (isPaacAllAtpca) {
+      const allAreas: ATPCArea[] = ['Humanas', 'Linguagens', 'Exatas'];
+      const seenDaySlot = new Set<string>();
+      for (const area of allAreas) {
+        const areaDay = rules.atpcaDays[area];
+        const areaTag = area.slice(0, 3).toUpperCase();
+        for (const s of [6, 7, 8, 9]) {
+          const dk = `${areaDay}__${s}`;
+          if (seenDaySlot.has(dk)) continue;
+          seenDaySlot.add(dk);
+          addDuty(ws, {
+            id: `duty__${t.code}__ATPCA_${areaTag}__${areaDay}__${s}`,
+            teacherCode: t.code,
+            type: 'ATPCA',
+            day: areaDay,
+            slot: s,
+            shift: s <= 7 ? 'noturno' : 'diurno',
+            label: `${dutyLabels.ATPCA} (${areaTag})`,
+          });
+        }
+      }
+    } else {
+      const atpcaDay = rules.atpcaDays[t.area];
+      for (const s of slots2) {
+        addDuty(ws, {
+          id: `duty__${t.code}__ATPCA__${atpcaDay}__${s}`,
+          teacherCode: t.code,
+          type: 'ATPCA',
+          day: atpcaDay,
+          slot: s,
+          shift: t.atpcShift,
+          label: `${dutyLabels.ATPCA} (${t.area.slice(0, 3).toUpperCase()})`,
+        });
+      }
     }
 
     // Alinhamento Geral (1 aula)
