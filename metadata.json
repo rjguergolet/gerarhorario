@@ -1,0 +1,6 @@
+{
+  "name": "Grade Horária PEI 2027",
+  "description": "Sistema institucional para geração automática, validação de restrições e edição interativa da Grade Horária Escolar 2027 (PEI 7h em dois turnos).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
